@@ -1,0 +1,7 @@
+# Không commit các file nhạy cảm lên GitHub
+.env
+credentials.json
+bot.log
+*.pyc
+__pycache__/
+test_chi_tieu.xlsx
