@@ -119,12 +119,9 @@ async def today_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     try:
         import gspread
-        from google.oauth2.service_account import Credentials
-        SCOPES = [
-            "https://www.googleapis.com/auth/spreadsheets",
-            "https://www.googleapis.com/auth/drive",
-        ]
-        creds = Credentials.from_service_account_file("credentials.json", scopes=SCOPES)
+        from sheets_writer import _load_credentials
+        
+        creds = _load_credentials()
         client = gspread.authorize(creds)
         spreadsheet = client.open_by_key(SPREADSHEET_ID)
         ws = spreadsheet.worksheet(SHEET_NAME)
@@ -206,19 +203,28 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if failed_lines:
             lines_fail = "\n".join([f"  ❓ `{l}`" for l in failed_lines])
             reply += (
-                f"\n\n⚠️ *Không nhận ra {len(failed_lines)} dòng sau* "
-                f"(sai định dạng?):\n{lines_fail}"
-                f"\n\n_Định dạng đúng: `cafe sáng 25000`_"
+                f"\n\n⚠️ *Có lỗi với {len(failed_lines)} dòng sau*:\n{lines_fail}"
             )
     else:
-        reply = (
-            "❌ *Không nhận ra định dạng chi tiêu.*\n\n"
-            "📝 Hãy gửi theo dạng:\n"
-            "`<nội dung> <số tiền>`\n\n"
-            "Ví dụ:\n"
-            "`cafe sáng 25000`\n"
-            "`ăn trưa 85k`"
-        )
+        if failed_lines:
+            lines_fail = "\n".join([f"  ❓ `{l}`" for l in failed_lines])
+            reply = (
+                f"❌ *Có lỗi xảy ra (không thể ghi dứ liệu) hoặc sai định dạng:*\n{lines_fail}\n\n"
+                "📝 Hãy gửi theo dạng:\n"
+                "`<nội dung> <số tiền>`\n\n"
+                "Ví dụ:\n"
+                "`cafe sáng 25000`\n"
+                "`ăn trưa 85k`"
+            )
+        else:
+            reply = (
+                "❌ *Không nhận ra định dạng chi tiêu.*\n\n"
+                "📝 Hãy gửi theo dạng:\n"
+                "`<nội dung> <số tiền>`\n\n"
+                "Ví dụ:\n"
+                "`cafe sáng 25000`\n"
+                "`ăn trưa 85k`"
+            )
 
     await update.message.reply_text(reply, parse_mode="Markdown")
 
