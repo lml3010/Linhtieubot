@@ -22,11 +22,10 @@ def _load_credentials():
     """
     creds_b64 = os.getenv("GOOGLE_CREDENTIALS_BASE64")
     if creds_b64:
-        # Decode từ base64 và ghi ra file tạm thời
-        creds_json = base64.b64decode(creds_b64).decode("utf-8")
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-            f.write(creds_json)
-            return Credentials.from_service_account_file(f.name, scopes=SCOPES)
+        # Decode từ base64 và load trực tiếp từ dict JSON
+        creds_json_str = base64.b64decode(creds_b64).decode("utf-8")
+        creds_dict = json.loads(creds_json_str)
+        return Credentials.from_service_account_info(creds_dict, scopes=SCOPES)
     else:
         creds_path = os.path.join(os.path.dirname(__file__), "credentials.json")
         return Credentials.from_service_account_file(creds_path, scopes=SCOPES)
