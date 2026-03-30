@@ -97,9 +97,9 @@ def append_expense(date_str: str, content: str, amount: float,
     ws = _get_worksheet(spreadsheet_id, sheet_name)
     _ensure_header(ws)
 
-    # Màu xen kẽ dòng
-    all_rows = ws.get_all_values()
-    next_row = len(all_rows) + 1
+    # Đếm dòng theo cột A để tránh bị lệch khi sheet có dữ liệu ở cột khác
+    col_a = ws.col_values(1)  # cột A (index 1)
+    next_row = len(col_a) + 1
     is_even = next_row % 2 == 0
     row_bg = (
         {"red": 0.918, "green": 0.945, "blue": 0.984}  # xanh nhạt
@@ -107,11 +107,11 @@ def append_expense(date_str: str, content: str, amount: float,
         {"red": 1, "green": 1, "blue": 1}               # trắng
     )
 
-    ws.append_row([date_str, content, amount])
+    # Ghi cố định vào cột A, B, C (tránh append_row tự nhảy sang cột khác)
+    ws.update(f"A{next_row}:C{next_row}", [[date_str, content, amount]])
 
     # Định dạng dòng vừa thêm
-    row_range = f"A{next_row}:C{next_row}"
-    ws.format(row_range, {
+    ws.format(f"A{next_row}:C{next_row}", {
         "backgroundColor": row_bg,
         "textFormat": {"fontSize": 11},
     })
@@ -123,6 +123,56 @@ def append_expense(date_str: str, content: str, amount: float,
 
     print(f"[Sheets] Đã ghi: {date_str} | {content} | {amount:,.0f}đ")
 
+
+def get_daily_summary(date_str: str, spreadsheet_id: str, sheet_name: str = "Chi tiêu"):
+    """Lấy tổng chi tiêu và danh sách chi tiêu trong một ngày."""
+    ws = _get_worksheet(spreadsheet_id, sheet_name)
+    total = 0
+    rows_today = []
+    
+    for row in ws.get_all_values()[1:]:  # bỏ header
+        if len(row) >= 3 and row[0].startswith(date_str):
+            try:
+                amount = float(str(row[2]).replace(",", "").replace(" đ", ""))
+                total += amount
+                rows_today.append(f"  • {row[1]}: {amount:,.0f}đ")
+            except ValueError:
+                pass
+                
+    return total, rows_today
+
+
+def get_monthly_summary(month_str: str, spreadsheet_id: str, sheet_name: str = "Payment"):
+    """Lấy tổng thu, tổng chi và dư nợ của một tháng từ sheet Payment."""
+    try:
+        ws = _get_worksheet(spreadsheet_id, sheet_name)
+    except Exception as e:
+        print(f"Error accessing sheet {sheet_name}: {e}")
+        return 0, 0, 0
+        
+    income = 0
+    expense = 0
+    balance = 0
+    
+    for row in ws.get_all_values()[1:]:
+        if len(row) >= 9:
+            # Cột F (index 5): Tháng (VD: "March 2026")
+            # Cột G (index 6): Thu
+            # Cột H (index 7): Chi
+            # Cột I (index 8): Dư nợ
+            if month_str.lower() in str(row[5]).lower():
+                try:
+                    income = float(str(row[6]).replace(",", "").replace(" đ", ""))
+                except ValueError: pass
+                try:
+                    expense = float(str(row[7]).replace(",", "").replace(" đ", ""))
+                except ValueError: pass
+                try:
+                    balance = float(str(row[8]).replace(",", "").replace(" đ", ""))
+                except ValueError: pass
+                break
+                
+    return income, expense, balance
 
 if __name__ == "__main__":
     import os
