@@ -1,7 +1,9 @@
 # Không commit các file nhạy cảm lên GitHub
 .env
 credentials.json
+credentials_base64.txt
+*_base64.txt
+*.b64
 bot.log
 *.pyc
 __pycache__/
-test_chi_tieu.xlsx

@@ -13,6 +13,9 @@ SCOPES = [
 
 HEADERS = ["Ngày gửi tin", "Nội dung chi tiêu", "Số tiền chi tiêu"]
 
+# Sheet 'Giao dịch' thống nhất cho tính năng quét email (BRD mục 7.2)
+TX_HEADERS = ["Ngày giờ", "Loại", "Nội dung", "Số tiền", "Nguồn", "Flag", "Email ID"]
+
 
 def _load_credentials():
     """
@@ -32,7 +35,7 @@ def _load_credentials():
 
 
 
-def _get_worksheet(spreadsheet_id: str, sheet_name: str):
+def _get_worksheet(spreadsheet_id: str, sheet_name: str, cols: int = 3):
     """Kết nối Google Sheets và lấy worksheet."""
     creds = _load_credentials()
     client = gspread.authorize(creds)
@@ -43,7 +46,7 @@ def _get_worksheet(spreadsheet_id: str, sheet_name: str):
     try:
         ws = spreadsheet.worksheet(sheet_name)
     except gspread.WorksheetNotFound:
-        ws = spreadsheet.add_worksheet(title=sheet_name, rows=1000, cols=3)
+        ws = spreadsheet.add_worksheet(title=sheet_name, rows=1000, cols=cols)
 
     return ws
 
@@ -173,6 +176,100 @@ def get_monthly_summary(month_str: str, spreadsheet_id: str, sheet_name: str = "
                 break
                 
     return income, expense, balance
+
+# ─── Sheet 'Giao dịch' — tính năng quét email (BRD Email Scanner) ────────────
+
+def _ensure_tx_header(ws):
+    """Ghi header 7 cột cho sheet 'Giao dịch' nếu sheet đang trống."""
+    all_values = ws.get_all_values()
+    if not all_values:
+        ws.append_row(TX_HEADERS)
+        ws.format("A1:G1", {
+            "backgroundColor": {"red": 0.18, "green": 0.25, "blue": 0.34},
+            "textFormat": {
+                "bold": True,
+                "foregroundColor": {"red": 1, "green": 1, "blue": 1},
+                "fontSize": 12,
+            },
+            "horizontalAlignment": "CENTER",
+        })
+
+
+def append_transaction(date_str: str, tx_type: str, content: str, amount: float,
+                       source: str, flag: str, email_id: str,
+                       spreadsheet_id: str, sheet_name: str = "Giao dịch"):
+    """
+    Ghi 1 giao dịch vào sheet 'Giao dịch' thống nhất (FR-05).
+
+    Args:
+        date_str: Ngày giờ giao dịch, ví dụ "2026-07-02 12:05"
+        tx_type: "Chi" hoặc "Thu"
+        content: Nội dung giao dịch
+        amount: Số tiền (VND, giá trị tuyệt đối)
+        source: Nguồn — tên ngân hàng hoặc "Thủ công"
+        flag: "auto" (từ email) hoặc "manual" (nhập tay)
+        email_id: Message-ID email để chống trùng (trống nếu nhập tay)
+    """
+    ws = _get_worksheet(spreadsheet_id, sheet_name, cols=7)
+    _ensure_tx_header(ws)
+
+    col_a = ws.col_values(1)
+    next_row = len(col_a) + 1
+
+    ws.update(f"A{next_row}:G{next_row}",
+              [[date_str, tx_type, content, amount, source, flag, email_id]])
+
+    ws.format(f"D{next_row}", {
+        "horizontalAlignment": "RIGHT",
+        "numberFormat": {"type": "NUMBER", "pattern": '#,##0" đ"'},
+    })
+
+    print(f"[Sheets] Đã ghi giao dịch: {date_str} | {tx_type} | {content} | {amount:,.0f}đ | {source} | {flag}")
+
+
+def message_id_exists(email_id: str, spreadsheet_id: str,
+                      sheet_name: str = "Giao dịch") -> bool:
+    """
+    Kiểm tra Message-ID đã tồn tại trong cột G chưa (dedup tầng 2, BR-02/AC-07).
+    """
+    if not email_id:
+        return False
+    ws = _get_worksheet(spreadsheet_id, sheet_name, cols=7)
+    return email_id in ws.col_values(7)
+
+
+def get_auto_transactions_today(date_prefix: str, spreadsheet_id: str,
+                                sheet_name: str = "Giao dịch"):
+    """
+    Lấy giao dịch tự động (Flag='auto') trong ngày cho lệnh /auto_today (FR-07).
+
+    Returns:
+        (chi_rows, thu_rows, total_chi, total_thu)
+    """
+    ws = _get_worksheet(spreadsheet_id, sheet_name, cols=7)
+    chi_rows, thu_rows = [], []
+    total_chi, total_thu = 0.0, 0.0
+
+    for row in ws.get_all_values()[1:]:
+        if len(row) < 6 or not row[0].startswith(date_prefix):
+            continue
+        if row[5].strip().lower() != "auto":
+            continue
+        try:
+            amount = float(str(row[3]).replace(",", "").replace(" đ", ""))
+        except ValueError:
+            continue
+        source = row[4] or "?"
+        line = f"  • [{row[1]}] {source} - {row[2]}: {amount:,.0f}đ"
+        if row[1].strip().lower() == "thu":
+            thu_rows.append(line)
+            total_thu += amount
+        else:
+            chi_rows.append(line)
+            total_chi += amount
+
+    return chi_rows, thu_rows, total_chi, total_thu
+
 
 if __name__ == "__main__":
     import os

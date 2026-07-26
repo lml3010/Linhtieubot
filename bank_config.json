@@ -1,0 +1,60 @@
+{
+  "label_name": "Bot-Processed",
+  "max_age_days": 7,
+  "banks": [
+    {
+      "name": "MB Bank",
+      "domains": ["mbbank.com.vn"]
+    },
+    {
+      "name": "Vietcombank",
+      "domains": ["vietcombank.com.vn"],
+      "amount_patterns": [
+        "s[ốo]\\s*ti[ềe]n\\s+Amount\\s+([+-]?)\\s*(\\d{1,3}(?:[.,]\\d{3})+|\\d+)\\s*(?:VND|VNĐ)"
+      ],
+      "description_patterns": [
+        "T[êe]n\\s*ng[ưu][ờo]i\\s*h[ưu][ởo]ng\\s+Beneficiary\\s*Name\\s+([^\\n\\r]+)",
+        "n[ộo]i\\s*dung\\s*chuy[ểe]n\\s*ti[ềe]n\\s+Details\\s*of\\s*Payment\\s+([^\\n\\r]+)"
+      ]
+    },
+    {
+      "name": "Techcombank",
+      "domains": ["techcombank.com.vn"]
+    },
+    {
+      "name": "VPBank",
+      "domains": ["vpbank.com.vn", "vpb.com.vn"],
+      "description_patterns": [
+        "([^\\n\\r]+?)\\s+N[ộo]i\\s*dung\\s*/?\\s*Transaction\\s*Content"
+      ]
+    },
+    {
+      "name": "ACB",
+      "domains": ["acb.com.vn"]
+    },
+    {
+      "name": "BIDV",
+      "domains": ["bidv.com.vn"]
+    },
+    {
+      "name": "Sacombank",
+      "domains": ["sacombank.com.vn"]
+    },
+    {
+      "name": "TPBank",
+      "domains": ["tpbank.vn"]
+    },
+    {
+      "name": "Shinhan Bank",
+      "domains": ["shinhan.com.vn"]
+    },
+    {
+      "name": "HSBC Việt Nam",
+      "domains": ["hsbc.com.vn"]
+    },
+    {
+      "name": "Citibank Việt Nam",
+      "domains": ["citibank.com.vn"]
+    }
+  ]
+}
