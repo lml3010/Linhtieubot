@@ -286,6 +286,10 @@ async def run_email_scan(context: ContextTypes.DEFAULT_TYPE) -> tuple:
     pending = bot_data.setdefault("pending_tx", [])
     new_count = 0
 
+    # Chữ ký (số tiền, thời gian) của các giao dịch đã có trong phiên — dùng để
+    # bỏ qua biên lai trùng với biến động của cùng 1 giao dịch (chống ghi 2 lần).
+    batch_sigs = {(round(p["amount"]), p.get("transaction_time", "")) for p in pending}
+
     for em in emails:
         stats["emails_processed"] += 1
         msg_id = em.get("message_id", "")
@@ -296,6 +300,15 @@ async def run_email_scan(context: ContextTypes.DEFAULT_TYPE) -> tuple:
 
         bank = email_parser.identify_bank(em["sender"])
         tx = email_parser.parse_transaction(em, bank) if bank else None
+
+        # Biên lai trùng số tiền + thời gian với 1 giao dịch đã có → bỏ qua
+        # (VCB gửi cả 'biến động' lẫn 'biên lai' cho cùng 1 giao dịch).
+        if tx is not None and tx.get("is_receipt"):
+            sig = (round(tx["amount"]), tx.get("transaction_time", ""))
+            if sig in batch_sigs:
+                logger.info(f"[EmailScan] Bỏ qua biên lai trùng biến động cùng phiên: {msg_id}")
+                await _label_email_processed(msg_id)
+                continue
 
         if tx is None:
             # Luồng ngoại lệ E1 / BR-08: gửi tóm tắt để xử lý thủ công
@@ -328,6 +341,7 @@ async def run_email_scan(context: ContextTypes.DEFAULT_TYPE) -> tuple:
             continue
 
         pending.append(tx)
+        batch_sigs.add((round(tx["amount"]), tx.get("transaction_time", "")))
         new_count += 1
 
     # Gửi tin nhắn xác nhận cho từng giao dịch (FR-06)

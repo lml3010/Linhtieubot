@@ -134,6 +134,59 @@ def _find_description(text: str, subject: str, bank: dict) -> str:
     return (subject or "Giao dịch từ email")[:100]
 
 
+def _parse_receipt(text: str):
+    """
+    Parse biên lai VCB dạng 'CHUYỂN TIỀN QUA TÀI KHOẢN/ THẺ' (Payment Receipt).
+
+    CHỈ nhận dạng biên lai có nhãn 'Số tiền trích nợ / Debit Amount' — đây là loại
+    giao dịch (QR, chuyển thẻ...) mà VCB KHÔNG gửi kèm email 'biến động số dư'.
+    Biên lai thường ('Số tiền ...') luôn có biến động đi kèm nên KHÔNG khớp ở đây →
+    tránh ghi trùng (biến động + biên lai của cùng 1 giao dịch).
+
+    Returns:
+        (amount, description, tx_time) hoặc None.
+    """
+    lowered = text.lower()
+    if "trích nợ" not in lowered and "debit amount" not in lowered:
+        return None
+
+    # Số tiền = số VND ngay sau nhãn 'trích nợ' / 'Debit Amount'
+    m = re.search(
+        rf"(?:tr[íi]ch\s*n[ợo]|debit\s*amount)[\s\S]{{0,40}}?([\d][\d.,]*)\s*{_CUR}",
+        text, re.IGNORECASE,
+    )
+    if not m:
+        return None
+    try:
+        amount = _to_number(m.group(1))
+    except ValueError:
+        return None
+    if amount == 0:
+        return None
+
+    # Mô tả: ưu tiên tên người hưởng, sau đó nội dung chuyển tiền
+    desc = ""
+    m_ben = re.search(r"beneficiary\s*name\s*[\r\n]+\s*([^\r\n]+)", text, re.IGNORECASE)
+    if m_ben:
+        desc = m_ben.group(1).strip()
+    if not desc:
+        m_ct = re.search(r"details\s*of\s*payment\s*[\r\n]+\s*([^\r\n]+)", text, re.IGNORECASE)
+        if m_ct:
+            desc = m_ct.group(1).strip()
+
+    # Thời gian: 'HH:MM Thứ X DD/MM/YYYY'
+    tx_time = ""
+    m_t = re.search(r"(\d{1,2}):(\d{2})[\s\S]{0,20}?(\d{1,2})/(\d{1,2})/(\d{4})", text)
+    if m_t:
+        hh, mm, dd, mo, yy = m_t.groups()
+        try:
+            tx_time = datetime(int(yy), int(mo), int(dd), int(hh), int(mm)).strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            tx_time = ""
+
+    return amount, desc[:100], tx_time
+
+
 def parse_transaction(email_data: dict, bank: dict):
     """
     Parse 1 email thành object giao dịch (Data Dictionary mục 7.1 BRD).
@@ -149,6 +202,24 @@ def parse_transaction(email_data: dict, bank: dict):
 
     amount, sign = _find_amount(text, bank)
     if amount is None or amount == 0:
+        # Thử đọc biên lai dạng 'TÀI KHOẢN/THẺ' (giao dịch không có email biến động)
+        receipt = _parse_receipt(text)
+        if receipt is not None:
+            r_amount, r_desc, r_time = receipt
+            received = email_data.get("received_at")
+            if not r_time and received:
+                r_time = received.strftime("%Y-%m-%d %H:%M")
+            return {
+                "message_id": email_data.get("message_id", ""),
+                "bank_name": bank["name"],
+                "transaction_type": "debit",       # trích nợ = Chi
+                "amount": r_amount,
+                "description": r_desc or (email_data.get("subject") or "Giao dịch từ email")[:100],
+                "transaction_time": r_time,
+                "account_last4": "",
+                "balance_after": None,
+                "is_receipt": True,   # đến từ biên lai (dùng để chống trùng ở tầng quét)
+            }
         logger.warning(
             f"[EmailParser] Bỏ qua email (|amount|=0 hoặc parse thất bại): "
             f"{email_data.get('message_id')} | {email_data.get('subject')}"
